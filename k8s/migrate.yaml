@@ -1,0 +1,28 @@
+# Runs once per release, before the new pods. A Job rather than an init container, so two
+# replicas never migrate at the same time.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fastapi-cloud-deploy-migrate
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: migrate
+          image: fastapi-cloud-deploy:ci
+          imagePullPolicy: IfNotPresent
+          command: ["alembic", "upgrade", "head"]
+          env:
+            - name: DB_HOST
+              value: postgres
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: fastapi-cloud-deploy-db
+                  key: password

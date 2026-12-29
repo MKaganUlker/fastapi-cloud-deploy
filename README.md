@@ -8,25 +8,45 @@ tests, builds and deploys it on every push.
 
 | Part | Where | What it does |
 |---|---|---|
-| Service | `app/main.py` | `/health` probe and a small `/notes` API (in-memory) |
-| Tests | `tests/` | pytest against the API |
+| Service | `app/main.py` | `/health` probe `/ready` (checks the database) and a small `/notes` API |
+| Database | `app/db.py`, `migrations/` | PostgreSQL through SQLAlchemy, schema managed by Alembic |
+| Tests | `tests/` | pytest against PostgreSQL in CI, SQLite locally; also checks that migrations match the models |
 | Image | `Dockerfile` | Multi-stage build, non-root user, health check |
-| Kubernetes | `k8s/deployment.yaml` | Deployment with probes and limits, ConfigMap, Service, HPA |
-| AWS | `infra/terraform/` | ECR, ECS Fargate service behind an Application Load Balancer, CloudWatch logs, IAM |
-| CI | `.github/workflows/ci.yml` | pytest → `terraform validate` → image build → deploy to a kind cluster → smoke test |
+| Kubernetes | `k8s/` | Deployment with 2 replicas, probes and limits, ConfigMap, Service, HPA; PostgreSQL StatefulSet; migration Job |
+| AWS | `infra/terraform/` | ECR, ECS Fargate service behind an Application Load Balancer, RDS PostgreSQL with its password in Secrets Manager, CloudWatch logs, IAM |
+| CI | `.github/workflows/ci.yml` | pytest → `terraform validate` → image build → kind cluster: database, migration, deploy → smoke test |
+
+## Design decisions
+
+- **The service is stateless.** Notes live in PostgreSQL, so every replica returns the same data.
+  CI proves it: a note written through the Service is read back from each pod, and again after
+  all pods have been replaced.
+- **Liveness and readiness differ.** A database outage takes pods out of the load balancer
+  (`/ready`) but does not restart them (`/health`).
+- **Migrations run as a Job before the rollout**, not in the app's start-up, so replicas never race.
+- **No password in Git.** Kubernetes reads it from a Secret created at deploy time; in AWS, RDS
+  generates it in Secrets Manager and only the task's role can read it.
+
+## Limits
+
+- The HPA needs metrics-server; the kind cluster in CI does not have it, so scaling is declared but not tested.
+- The in-cluster PostgreSQL is a single instance without backups, meant for test clusters.
 
 ## Cost
 
 Everything here runs for free. CI deploys to a temporary **kind** (Kubernetes in Docker)
 cluster on GitHub Actions and checks the API through the Service. The Terraform stack is
 **validated in CI but never applied**: running it in a real AWS account would create
-billable resources (load balancer, Fargate tasks).
+billable resources (load balancer, Fargate tasks, database).
 
 ## Run locally
 
 ```bash
 pip install -r requirements-dev.txt
 pytest -q
+
+export DATABASE_URL=sqlite:///local.db      # or a PostgreSQL URL
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
@@ -38,7 +58,8 @@ terraform init
 terraform apply -var image_tag=<tag>
 ```
 
-Push the image to the ECR repository from the output first.
+Push the image to the ECR repository from the output, then run the migration once as a
+one-off task (`aws ecs run-task` with the command `alembic upgrade head`).
 
 ## How it was built
 

@@ -33,6 +33,20 @@ resource "aws_iam_role_policy_attachment" "execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
+# The task may read the database password, and no other secret.
+data "aws_iam_policy_document" "db_secret" {
+  statement {
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_db_instance.this.master_user_secret[0].secret_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "db_secret" {
+  name   = "read-db-secret"
+  role   = aws_iam_role.execution.id
+  policy = data.aws_iam_policy_document.db_secret.json
+}
+
 resource "aws_ecs_cluster" "this" {
   name = var.name
 
@@ -58,6 +72,12 @@ resource "aws_ecs_task_definition" "app" {
     environment = [
       { name = "APP_ENV", value = "aws" },
       { name = "APP_VERSION", value = var.image_tag },
+      { name = "DB_HOST", value = aws_db_instance.this.address },
+      { name = "DB_NAME", value = aws_db_instance.this.db_name },
+      { name = "DB_USER", value = aws_db_instance.this.username },
+    ]
+    secrets = [
+      { name = "DB_PASSWORD", valueFrom = "${aws_db_instance.this.master_user_secret[0].secret_arn}:password::" },
     ]
     logConfiguration = {
       logDriver = "awslogs"
@@ -94,5 +114,5 @@ resource "aws_ecs_service" "app" {
     rollback = true
   }
 
-  depends_on = [aws_lb_listener.http]
+  depends_on = [aws_lb_listener.http, aws_iam_role_policy.db_secret]
 }

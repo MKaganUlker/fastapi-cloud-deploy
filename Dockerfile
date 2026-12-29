@@ -9,6 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN useradd --create-home --uid 10001 appuser
 WORKDIR /app
 COPY --from=build /install /usr/local
+COPY alembic.ini .
+COPY migrations ./migrations
 COPY app ./app
 USER appuser
 EXPOSE 8000

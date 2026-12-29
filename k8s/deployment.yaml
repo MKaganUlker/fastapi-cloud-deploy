@@ -26,6 +26,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: fastapi-cloud-deploy
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: fastapi-cloud-deploy-db
+                  key: password
           resources:
             requests:
               cpu: 100m
@@ -35,7 +41,7 @@ spec:
               memory: 256Mi
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: 8000
             periodSeconds: 5
           livenessProbe:
@@ -52,6 +58,7 @@ metadata:
 data:
   APP_ENV: kubernetes
   APP_VERSION: dev
+  DB_HOST: postgres
 ---
 apiVersion: v1
 kind: Service

@@ -33,3 +33,9 @@ variable "memory" {
   type        = number
   default     = 512
 }
+
+variable "db_instance_class" {
+  description = "RDS instance size"
+  type        = string
+  default     = "db.t4g.micro"
+}

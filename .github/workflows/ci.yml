@@ -7,6 +7,17 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: notes
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U app -d notes" --health-interval 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://app:ci-only@localhost:5432/notes
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,12 +51,29 @@ jobs:
         with:
           cluster_name: ci
       - run: kind load docker-image fastapi-cloud-deploy:ci --name ci
-      - run: kubectl apply -f k8s/deployment.yaml
-      - run: kubectl rollout status deployment/fastapi-cloud-deploy --timeout=120s
-      - name: Smoke test through the Service
+      - name: Database
         run: |
-          kubectl port-forward service/fastapi-cloud-deploy 8080:80 &
-          sleep 5
-          curl --fail -s http://127.0.0.1:8080/health
-          curl --fail -s -X POST http://127.0.0.1:8080/notes -H 'content-type: application/json' -d '{"title":"from-ci"}'
-          curl --fail -s http://127.0.0.1:8080/notes | grep from-ci
+          kubectl create secret generic fastapi-cloud-deploy-db --from-literal=password="$(openssl rand -hex 16)"
+          kubectl apply -f k8s/postgres.yaml
+          kubectl rollout status statefulset/postgres --timeout=120s
+      - name: Migrate
+        run: |
+          kubectl apply -f k8s/migrate.yaml
+          kubectl wait --for=condition=complete job/fastapi-cloud-deploy-migrate --timeout=90s
+      - name: Deploy
+        run: |
+          kubectl apply -f k8s/deployment.yaml
+          kubectl rollout status deployment/fastapi-cloud-deploy --timeout=120s
+      - name: A note written through the Service is readable from every pod
+        run: bash scripts/smoke.sh from-ci
+      - name: Data survives replacing every pod
+        run: |
+          kubectl rollout restart deployment/fastapi-cloud-deploy
+          kubectl rollout status deployment/fastapi-cloud-deploy --timeout=120s
+          bash scripts/smoke.sh after-restart from-ci
+      - if: failure()
+        run: |
+          kubectl get pods,jobs -o wide
+          kubectl describe pods
+          kubectl logs job/fastapi-cloud-deploy-migrate || true
+          kubectl logs -l app=fastapi-cloud-deploy --tail=50 || true
