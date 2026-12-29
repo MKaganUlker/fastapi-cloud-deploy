@@ -12,12 +12,12 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: app
-          POSTGRES_PASSWORD: ci-only
+          POSTGRES_HOST_AUTH_METHOD: trust # throwaway database, reachable only inside this job
           POSTGRES_DB: notes
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U app -d notes" --health-interval 3s --health-retries 10
     env:
-      DATABASE_URL: postgresql+psycopg://app:ci-only@localhost:5432/notes
+      DATABASE_URL: postgresql+psycopg://app@localhost:5432/notes
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

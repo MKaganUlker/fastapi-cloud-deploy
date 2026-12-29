@@ -1,5 +1,7 @@
 # fastapi-cloud-deploy
 
+[![ci](https://github.com/MKaganUlker/fastapi-cloud-deploy/actions/workflows/ci.yml/badge.svg)](https://github.com/MKaganUlker/fastapi-cloud-deploy/actions/workflows/ci.yml)
+
 A small FastAPI service with the full path to production around it: a container image,
 Kubernetes manifests, an AWS ECS Fargate stack in Terraform, and a CI pipeline that
 tests, builds and deploys it on every push.
