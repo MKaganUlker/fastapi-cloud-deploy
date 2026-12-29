@@ -1,0 +1,6 @@
+.venv
+.git
+tests
+infra
+k8s
+__pycache__

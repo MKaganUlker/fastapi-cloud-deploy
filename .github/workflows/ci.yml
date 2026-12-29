@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  terraform:
+    # Validates the AWS stack without credentials. It is never applied from CI.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  kubernetes:
+    # Builds the image and deploys it to a throwaway kind cluster, then calls the API.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t fastapi-cloud-deploy:ci .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ci
+      - run: kind load docker-image fastapi-cloud-deploy:ci --name ci
+      - run: kubectl apply -f k8s/deployment.yaml
+      - run: kubectl rollout status deployment/fastapi-cloud-deploy --timeout=120s
+      - name: Smoke test through the Service
+        run: |
+          kubectl port-forward service/fastapi-cloud-deploy 8080:80 &
+          sleep 5
+          curl --fail -s http://127.0.0.1:8080/health
+          curl --fail -s -X POST http://127.0.0.1:8080/notes -H 'content-type: application/json' -d '{"title":"from-ci"}'
+          curl --fail -s http://127.0.0.1:8080/notes | grep from-ci
