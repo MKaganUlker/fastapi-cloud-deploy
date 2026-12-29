@@ -6,6 +6,18 @@ A small FastAPI service with the full path to production around it: a container 
 Kubernetes manifests, an AWS ECS Fargate stack in Terraform, and a CI pipeline that
 tests, builds and deploys it on every push.
 
+```mermaid
+flowchart LR
+    P[git push] --> T[pytest on PostgreSQL]
+    P --> V[terraform validate]
+    T --> B[Build image]
+    subgraph kind [Temporary Kubernetes cluster]
+        D[(PostgreSQL)] --> J[Migration Job] --> R[2 API replicas]
+        R --> S[Smoke test:<br/>every pod sees the same note,<br/>also after all pods are replaced]
+    end
+    B --> D
+```
+
 ## What is in here
 
 | Part | Where | What it does |
