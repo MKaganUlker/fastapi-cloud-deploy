@@ -13,10 +13,13 @@ flowchart LR
     T --> B[Build image]
     subgraph kind [Temporary Kubernetes cluster]
         D[(PostgreSQL)] --> J[Migration Job] --> R[2 API replicas]
-        R --> S[Smoke test:<br/>every pod sees the same note,<br/>also after all pods are replaced]
+        R --> S[Smoke test]
     end
     B --> D
 ```
+
+The smoke test writes a note through the Service and reads it back from every pod, then again after all pods
+have been replaced.
 
 ## What is in here
 
